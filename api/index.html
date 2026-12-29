@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Folio · Drive Q&A</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172f32;background:#fafbf8;font:15px/1.55 system-ui;display:grid;grid-template-columns:280px 1fr;height:100dvh}aside{background:#edf1eb;border-right:1px solid #dae1da;padding:28px;overflow:auto}strong{font-size:24px;letter-spacing:-1px}small{display:block;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#48675c;font-weight:650;margin:26px 0 10px}button,select,input{font:inherit;border:1px solid #d4ded7;border-radius:12px;padding:10px 14px;background:white;color:inherit;max-width:100%}button,select{cursor:pointer}button:hover{border-color:#34806d}button:disabled{opacity:.5}aside button,select{width:100%;margin-bottom:10px}#sync,form button{background:#10584b;color:white;border:none}main{width:min(820px,100%);margin:auto;display:flex;flex-direction:column;height:100dvh;padding:30px;min-width:0}header{display:flex;justify-content:space-between;border-bottom:1px solid #dde4df;padding-bottom:16px}a{color:#10584b}section{flex:1;overflow:auto;padding:18px 0;overflow-wrap:anywhere}h1{font:normal clamp(30px,5vw,52px)/1.1 Georgia;letter-spacing:-1.6px;margin:12vh 0 20px}form{display:flex;background:white;border-radius:18px;padding:9px;border:1px solid #cedbd4;box-shadow:0 6px 28px #183a3010}input{flex:1;border:0;min-width:0}article{margin:18px 0;white-space:pre-wrap}.question{background:#e2efe7;padding:12px 18px;width:fit-content;max-width:90%;margin-left:auto;border-radius:16px}details{border-left:3px solid #73a892;background:#f0f4ef;padding:10px 16px;margin:6px 0;font-size:14px}summary{cursor:pointer;font-weight:600}#files button{text-align:left;overflow-wrap:anywhere;background:transparent;border-color:transparent;margin:0}#files button.active{background:white;border-color:#c7d9ce}#status{min-height:28px;color:#53655f;font-size:14px}#intro button{margin:4px 3px}
+@media(max-width:700px){body{display:flex;flex-direction:column}aside{padding:12px;max-height:33dvh;flex-shrink:0}aside strong{display:none}aside button,select{width:48%;padding:7px}small{margin:4px 0}main{height:auto;flex:1;min-height:0;padding:14px}h1{margin-top:3vh}#files button{font-size:12px}}
+</style>
+<aside><strong>◩ Folio</strong><small>Collection</small><select aria-label="Collection" id="mode"><option value="true">Sample policies</option><option value="false">Google Drive</option></select>
+<button id="sync">↻ Sync collection</button><small id="count"></small><div id="files"></div></aside>
+<main><header><b id="scope">All documents</b><button hidden id="clear">Clear filter</button><a href="/docs">API docs ↗</a></header>
+<section id="chat" aria-live="polite"><div id="intro"><small>Folio / Document search</small><h1>What would you like<br>to know?</h1><p>Sync your collection, then ask a question. Select a file to narrow your search.</p><button>What is our refund policy?</button><button>When are travel receipts due?</button></div></section>
+<div id="status" role="status"></div><form><input aria-label="Question" required maxlength="1500" placeholder="Ask about your documents…" autocomplete="off"><button>Ask ↑</button></form></main>
+<script>
+const $=s=>document.querySelector(s), mode=$('#mode'), chat=$('#chat'), statusLine=$('#status'), input=$('input')
+let filter=null
+function add(parent,tag,text,cls=''){
+ const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el
+}
+async function api(path,body){
+ const res=await fetch('/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const data=await res.json()
+ if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your request and retry.')
+ return data
+}
+async function work(label,fn){
+ document.querySelectorAll('button,select').forEach(e=>e.disabled=true)
+ statusLine.textContent=label
+ try{statusLine.textContent=await fn()||''}catch(e){statusLine.textContent=e.message}
+ finally{document.querySelectorAll('button,select').forEach(e=>e.disabled=false)}
+}
+async function refresh(){
+ const docs=await api('documents?demo='+mode.value)
+ filter=null;$('#clear').hidden=true;$('#scope').textContent='All documents';$('#count').textContent=docs.length+' documents'
+ const list=$('#files');list.replaceChildren()
+ for(const d of docs){
+ const b=add(list,'button','▤  '+d.file_name)
+ b.onclick=()=>{filter=filter===d.doc_id?null:d.doc_id;$('#scope').textContent=filter?d.file_name:'All documents'
+ $('#clear').hidden=!filter; list.querySelectorAll('button').forEach(x=>x.classList.toggle('active',!!filter&&x===b))}
+ }
+}
+$('#clear').onclick=()=>$('#files .active')?.click()
+mode.onchange=()=>{chat.replaceChildren();work('Loading…',refresh)}
+$('#sync').onclick=()=>work('Syncing…',async()=>{
+ const timer=setInterval(async()=>{try{const r=await api('sync-status');if(r.state==='running')statusLine.textContent='Processing file '+r.processed}catch{}},600)
+ try{const r=await api(mode.value==='true'?'sync-demo':'sync-drive',{})
+ await refresh();return r.documents+' indexed · '+r.reused+' unchanged · '+(r.empty.length+r.invalid.length)+' skipped'}
+ finally{clearInterval(timer)}
+})
+document.querySelectorAll('#intro button').forEach(b=>b.onclick=()=>{input.value=b.textContent;input.focus()})
+$('form').onsubmit=e=>{
+ e.preventDefault();const query=input.value.trim();if(!query||$('form button').disabled)return
+ work('Searching documents…',async()=>{
+ $('#intro')?.remove();add(chat,'article',query,'question');input.value=''
+ chat.scrollTop=chat.scrollHeight
+ const r=await api('ask',{query,demo:mode.value==='true',doc_id:filter})
+ add(chat,'article',!r.sources.length&&filter?'I couldn’t find that in '+$('#scope').textContent+'. Clear the filter to search all documents.':r.answer)
+ for(const c of r.citations){
+ const card=add(chat,'details','');add(card,'summary',c.file_name+(c.page?' · p. '+c.page:''));add(card,'p',c.quote)
+ if(c.source==='gdrive'){const a=add(card,'a','Open in Drive ↗');a.href='https://drive.google.com/open?id='+encodeURIComponent(c.doc_id);a.target='_blank';a.rel='noopener noreferrer'}
+ }
+ chat.scrollTop=chat.scrollHeight
+ })
+}
+work('Loading…',refresh)
+</script></html>

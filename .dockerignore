@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!api/
+!connectors/
+!processing/
+!search/
+!embedding/
+!samples/
+**/__pycache__
+**/*.json

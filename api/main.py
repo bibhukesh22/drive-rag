@@ -1,0 +1,168 @@
+import asyncio
+import json
+import logging
+import time
+from copy import copy
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from connectors.drive import Drive, Samples
+from embedding import models
+from search.index import Index
+
+load_dotenv()
+app = FastAPI(title="Drive RAG")
+stores = {s: Index(f"data/{s}.json") for s in ("gdrive", "local")}
+lock = asyncio.Lock()
+status = dict(state="idle", processed=0)
+log = logging.getLogger("uvicorn.error")
+
+
+class Question(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    query: str = Field(min_length=1, max_length=1500)
+    file_name: str | None = None
+    doc_id: str | None = None
+    top_k: int = Field(4, ge=1, le=10)
+    demo: bool = False
+
+
+class Citation(BaseModel):
+    doc_id: str
+    file_name: str
+    page: int | None
+    source: str
+    quote: str
+
+
+class Answer(BaseModel):
+    answer: str
+    sources: list[str]
+    citations: list[Citation]
+
+
+class Sync(BaseModel):
+    documents: int
+    chunks: int
+    reused: int
+    removed: int
+    empty: list[str]
+    invalid: list[str]
+
+
+@app.middleware("http")
+async def monitor(request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    log.info(
+        json.dumps(
+            dict(
+                path=request.url.path,
+                status=response.status_code,
+                ms=round((time.perf_counter() - start) * 1000),
+            )
+        )
+    )
+    return response
+
+
+def store(demo):
+    return stores["local" if demo else "gdrive"]
+
+
+async def sync(factory):
+    if lock.locked():
+        raise HTTPException(409, "Sync in progress")
+    async with lock:
+        status.update(state="running", processed=0)
+
+        def run():
+            current = copy(stores[factory.source])
+            result = current.sync(factory(), lambda n: status.update(processed=n))
+            stores[factory.source] = current
+            return result
+
+        try:
+            result = await asyncio.to_thread(run)
+            status.update(state="complete")
+            return result
+        except Exception as exc:
+            status.update(state="failed")
+            log.error(json.dumps(dict(sync_error=type(exc).__name__)))
+            raise HTTPException(
+                502, "Sync failed. Check folder access, credentials and Ollama."
+            ) from exc
+
+
+@app.post("/sync-drive")
+async def sync_drive() -> Sync:
+    return await sync(Drive)
+
+
+@app.post("/sync-demo")
+async def sync_demo() -> Sync:
+    return await sync(Samples)
+
+
+@app.post("/ask")
+def ask(body: Question) -> Answer:
+    selected = []
+    answer = ""
+    query = models.clean_question(body.query)
+    try:
+        if query != "?" and not models.suspicious(query):
+            hits = store(body.demo).retrieve(
+                query, body.file_name, body.top_k, body.doc_id
+            )
+            result = models.generate(query, hits)
+            if result:
+                answer, selected = result
+    except Exception as exc:
+        log.error(json.dumps(dict(query_error=type(exc).__name__)))
+        raise HTTPException(
+            502, "Query failed. Check Ollama and model availability."
+        ) from exc
+    citations = [
+        Citation(
+            quote=s, **{k: r[k] for k in ("file_name", "doc_id", "source", "page")}
+        )
+        for s, r in selected
+    ]
+    return Answer(
+        answer=answer or "I couldn't find that in the indexed documents.",
+        sources=list(dict.fromkeys(c.file_name for c in citations)),
+        citations=citations,
+    )
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/sync-status")
+def progress() -> dict:
+    return status.copy()
+
+
+@app.get("/documents")
+def documents(demo: bool = False) -> list[dict]:
+    return [
+        dict(doc_id=k, file_name=d["stamp"][2], chunks=len(d["rows"]))
+        for k, d in store(demo).docs.items()
+    ]
+
+
+@app.get("/stats")
+def stats(demo: bool = False) -> dict[str, int]:
+    docs = store(demo).docs
+    return dict(documents=len(docs), chunks=sum(len(d["rows"]) for d in docs.values()))
+
+
+@app.get("/")
+def home():
+    return FileResponse(Path(__file__).with_name("index.html"))
