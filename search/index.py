@@ -129,6 +129,9 @@ class Index:
             words = tokens(row["chunk_text"])
             overlap = len(terms & words) / max(1, len(terms))
             relevance = 0.8 * float(score) + 0.2 * overlap
+            # Long passages may answer short queries without repeating their words.
+            if len(terms) <= 3 and len(row["chunk_text"].split()) > 40:
+                relevance = max(relevance, 0.9 * float(score))
             if anchors & words:
                 relevance = max(relevance, 0.60 + 0.15 * overlap)
             if relevance >= float(os.getenv("MIN_SCORE", ".45")):
@@ -144,8 +147,8 @@ class Index:
                 seen.add(row["chunk_text"])
             if len(hits) >= k:
                 break
-        # Include adjacent context when a section spans PDF chunks.
-        if hits and hits[0].get("page") and len(hits) < k:
+        # Include adjacent context when a section spans chunks.
+        if hits and len(hits) < k:
             leading = hits[0]
             group = self.docs[leading["doc_id"]]["rows"]
             pos = next(i for i, x in enumerate(group) if x is leading)

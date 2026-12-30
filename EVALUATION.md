@@ -4,11 +4,11 @@ Run `python -m pytest -q` offline and `python evaluate.py` with Ollama running. 
 
 |Evidence|Observed result|
 |---|---|
-|34 pytest cases|All passed. Google and model calls mocked. Real PDF parsing, NumPy normalization, FAISS, FastAPI validation and temporary disk storage. One Starlette TestClient deprecation warning.|
+|36 pytest cases|All passed. Google and model calls mocked. Real PDF parsing, NumPy normalization, FAISS, FastAPI validation and temporary disk storage. One Starlette TestClient deprecation warning.|
 |Live Ollama, six local text policies|19/19 checks passed. Thirteen factual questions including formatting variants, five absent facts and one direct injection.|
 |Top-1, Recall@4, MRR@4|1.00 each on the thirteen positive questions with one labeled source each|
 |Exact source list on answered cases|13/13|
-|Median /ask time|0.794 seconds in a warm in-process run across all 19 cases|
+|Median /ask time|0.895 seconds in a warm in-process run across all 19 cases|
 |Chrome via smoke.cjs|1280 and 390 px widths. Synced samples, filtered refunds, asked a question, expanded its citation and checked horizontal overflow, tested a filtered miss, cleared the filter and verified both leave variants.|
 |Docker Desktop|Built, synced six samples, restarted and answered from the volume.|
 |Live Google Drive|Pending. No credentials or real folder used.|

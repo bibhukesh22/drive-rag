@@ -152,10 +152,19 @@ async def sync_demo() -> Sync:
 def ask(body: Question) -> Answer:
     selected = []
     answer = ""
+    collection = store(body.demo)
+    if not collection.rows:
+        return Answer(
+            answer="Sync the sample policies before asking a question."
+            if body.demo
+            else "No Drive documents are indexed on this server. Choose Drive files and sync them here first.",
+            sources=[],
+            citations=[],
+        )
     query = models.clean_question(body.query)
     try:
         if query != "?" and not models.suspicious(query):
-            hits = store(body.demo).retrieve(
+            hits = collection.retrieve(
                 query,
                 body.file_name,
                 body.top_k,

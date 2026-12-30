@@ -370,3 +370,59 @@ def test_context_is_scoped():
             ),
         ).raise_for_status()
         assert st.return_value.retrieve.call_args.args[-1] == "chosen"
+
+
+def test_long_unpaged_document_heading(tmp_path, monkeypatch):
+    from math import sqrt
+
+    idx = Index(tmp_path / "unpaged.json")
+    monkeypatch.setitem(main.stores, "gdrive", idx)
+    monkeypatch.setenv("MIN_SCORE", "0.45")
+    entry = dict(id="synthetic", name="Profile", version="1", mimeType=DOC)
+    drive = Mock(source="gdrive")
+    drive.files.return_value = [entry]
+    drive.read.return_value = b"Alex Example " + b"education and experience " * 20
+    with patch.object(models, "embed", return_value=[[1, 0]]):
+        idx.sync(drive)
+    client = TestClient(app)
+    for suffix in ["", chr(92)]:
+        with (
+            patch.object(
+                models, "embed", return_value=[[0.562, sqrt(1 - 0.562**2)]]
+            ) as embed,
+            patch.object(
+                models,
+                "structured",
+                side_effect=[
+                    dict(answer="Alex Example", ids=[1]),
+                    dict(supported=True),
+                ],
+            ),
+        ):
+            result = client.post(
+                "/ask", json={"query": "what is the name of the candidate?" + suffix}
+            ).json()
+            embed.assert_called_once_with(
+                ["what is the name of the candidate?"], query=True
+            )
+            assert result["answer"] == "Alex Example"
+            assert result["citations"][0]["quote"] == "Alex Example"
+            assert result["citations"][0]["page"] is None
+    with (
+        patch.object(models, "embed", return_value=[[1, 0]]),
+        patch.object(
+            models,
+            "structured",
+            side_effect=[dict(answer="Invented Name", ids=[1]), dict(supported=False)],
+        ),
+    ):
+        assert (
+            client.post("/ask", json={"query": "Who is the author?"}).json()["sources"]
+            == []
+        )
+
+
+def test_no_drive_index_message(tmp_path, monkeypatch):
+    monkeypatch.setitem(main.stores, "gdrive", Index(tmp_path / "empty.json"))
+    result = TestClient(app).post("/ask", json={"query": "Who is the author?"}).json()
+    assert "on this server" in result["answer"] and not result["sources"]
