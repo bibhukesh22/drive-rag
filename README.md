@@ -1,6 +1,6 @@
 # Folio · Google Drive policy Q&A
 
-**[Open Folio on Vercel](https://drive-rag-eight.vercel.app/)**
+**[Open Folio on Vercel](https://drive-rag-eight.vercel.app/)** · **[Watch the demo video](https://drive.google.com/file/d/1H8afUzXbSO1E0TNvkc3F5Vmm7HSKaRbr/view?usp=sharing)**
 
 The hosted demo includes six searchable policies. Try “What is our refund policy?” or use **Import TXT** to test your own file. Vercel uses cited keyword excerpts and a browser-specific index. The local Docker version uses Ollama and FAISS. Use non-sensitive test files on the public demo.
 
