@@ -30,6 +30,7 @@ class Question(BaseModel):
     query: str = Field(min_length=1, max_length=1500)
     file_name: str | None = None
     doc_id: str | None = None
+    previous_doc_id: str | None = Field(default=None, max_length=512)
     top_k: int = Field(4, ge=1, le=10)
     demo: bool = False
 
@@ -114,8 +115,12 @@ def picker():
 
 
 @app.get("/drive-config")
-def config() -> dict[str, str]:
-    return {"client_id": os.getenv("GOOGLE_CLIENT_ID", "")}
+def config() -> dict[str, str | bool]:
+    return {
+        "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
+        "folder_sync": bool(os.getenv("DRIVE_FOLDER_ID"))
+        and Path(os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")).is_file(),
+    }
 
 
 @app.post("/sync-drive")
@@ -151,7 +156,15 @@ def ask(body: Question) -> Answer:
     try:
         if query != "?" and not models.suspicious(query):
             hits = store(body.demo).retrieve(
-                query, body.file_name, body.top_k, body.doc_id
+                query,
+                body.file_name,
+                body.top_k,
+                body.doc_id
+                or (
+                    body.previous_doc_id
+                    if not body.file_name and models.followup(query)
+                    else None
+                ),
             )
             result = models.generate(query, hits)
             if result:

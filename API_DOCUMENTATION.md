@@ -13,7 +13,7 @@ Base URL http://127.0.0.1:8000 for Compose. Use application/json for questions. 
 |GET /sync-status|None|Global state idle, running, complete or failed, and processed file counter including the current file|
 |GET /|None|Browser interface|
 
-Question fields are query (required, trimmed, 1–1500 characters), demo (default false), top_k (1–10, default 4), doc_id and file_name (optional exact matches combined with AND). Use doc_id to distinguish repeated names. Questions are independent.
+Question fields are query (required, trimmed, 1–1500 characters), demo (default false), top_k (1–10, default 4), doc_id and file_name (optional exact matches combined with AND). Use doc_id to distinguish repeated names. Optional previous_doc_id supplies a document hint for pronoun follow-ups. Explicit filters take precedence. The browser clears the hint on a filter or collection change.
 
 ```sh
 curl -X POST http://127.0.0.1:8000/sync-drive

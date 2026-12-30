@@ -37,6 +37,12 @@ Filters constrain candidates before scoring. Optional file filters build a tempo
 
 ## Trade-offs
 
-FAISS fits a laptop and gives exact dense comparisons. JSON is easy to inspect but expensive in memory. Rebuilding on changes costs O(Nd) for N chunks of dimension d plus serialization. Query time also includes all token scans and sorting up to N hits, O(Nd + total words + N log N), plus model inference. Increasing k increases prompt cost. No cross-encoder was justified by the tiny dataset. Stateless questions avoid carrying earlier user instructions into later prompts. The UI uses same-origin HTML, CSS and JavaScript to avoid a second build system.
+FAISS fits a laptop and gives exact dense comparisons. JSON is easy to inspect but expensive in memory. Rebuilding on changes costs O(Nd) for N chunks of dimension d plus serialization. Query time also includes all token scans and sorting up to N hits, O(Nd + total words + N log N), plus model inference. Increasing k increases prompt cost. No cross-encoder was justified by the tiny dataset. The browser passes the previous single cited document ID for pronoun follow-ups. No previous instructions are added to model prompts. The UI uses same-origin HTML, CSS and JavaScript to avoid a second build system.
 
 The single folder is a shared trust boundary. No per-user ACLs, authentication, OCR, nested traversal, shared-drive guarantees or scheduled refresh. Large PDFs, long contexts, malformed files and prompt attacks need stronger controls. Local snapshots contain plaintext. Restrict host and volume access. Model tags can change in place, so rebuild in fresh storage after changing embedding weights. For production add file and token limits, sandboxed parsing, access checks before retrieval, versioned embeddings, a Drive change cursor with reconciliation, durable jobs and a permission-aware search service. Benchmark held-out questions before tuning.
+
+## PDF-specific retrieval
+
+The English dictionary bundled with pyspellchecker helps join split fragments and separate fused words. These are heuristic repairs. PDF citations use this normalized text. Existing snapshots receive cleanup on read. The next sync reprocesses files under a new pipeline version.
+
+Ordinal forms can match Roman numerals in the index. When a single matching numbered label is present, the reader focuses on that entry before the next peer label. Adjacent same-page chunks may fill unused top-k slots to recover lists crossing a chunk boundary. A separate PDF prompt keeps the page structure together and asks for all matching items. IDs, numeric quantities and a second model judgment are checked. Exact multiword spans can shorten quotes. This approach can still miss long lists, ambiguous labels or information in images.

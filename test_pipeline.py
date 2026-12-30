@@ -318,3 +318,55 @@ def test_selected_drive(tmp_path, monkeypatch):
             == 502
         )
         assert client.get("/stats").json()["documents"] == 1
+
+
+def test_pdf_repairs_and_ordinals():
+    from processing.text import ordinal_tokens, repair_pdf
+
+    assert (
+        repair_pdf("R esearch( Applied) & T ools:Python")
+        == "Research (Applied) & Tools: Python"
+    )
+    assert ordinal_tokens("21 st entry") == ordinal_tokens("Entry XXI") == {"xxi"}
+    assert ordinal_tokens("3rd item") == {"iii"}
+
+
+@pytest.mark.parametrize(
+    "answer,ids,supported",
+    [
+        ("42%", [2], True),
+        ("77%", [1], True),
+        ("42%", [1], False),
+        ("42%", [True], True),
+        ("Section IV", [1], True),
+    ],
+)
+def test_pdf_rejects_unverified_values(answer, ids, supported):
+    row = dict(page=2, chunk_text="Section IV outcome: 42% Section V outcome: 77%")
+    with patch.object(
+        models,
+        "structured",
+        side_effect=[dict(answer=answer, ids=ids), dict(supported=supported)],
+    ):
+        assert not models.generate("What was the 4th outcome?", [row])
+
+
+def test_context_is_scoped():
+    with patch.object(main, "store") as st:
+        st.return_value.retrieve.return_value = []
+        client = TestClient(app)
+        for text, expected in [
+            ("What was her role?", "prior"),
+            ("What is the vacation policy?", None),
+        ]:
+            client.post(
+                "/ask", json=dict(query=text, previous_doc_id="prior")
+            ).raise_for_status()
+            assert st.return_value.retrieve.call_args.args[-1] == expected
+        client.post(
+            "/ask",
+            json=dict(
+                query="What was her role?", previous_doc_id="prior", doc_id="chosen"
+            ),
+        ).raise_for_status()
+        assert st.return_value.retrieve.call_args.args[-1] == "chosen"

@@ -27,6 +27,6 @@ For interactive selection open [Connect Google Drive](http://localhost:8000/driv
 
 For Drive, enable the Drive API, put a service account key in `credentials/key.json`, share a dedicated folder as Viewer with its service account, set DRIVE_FOLDER_ID in .env and recreate the container. Choose Google Drive and sync. [Full setup and native Python](SETUP.md).
 
-**Local use only.** Anyone who can reach the API can query the entire indexed collection. Live Google access has not been tested. Docker and native runs use separate storage. Never upload keys, snapshots or confidential samples.
+**Local use only.** Anyone who can reach the API can query the entire indexed collection. Local Google sign-in and selected-file sync have been exercised. Service-account sync still needs live verification. Docker and native runs use separate storage. Never upload keys, snapshots or confidential samples.
 
 [Architecture](ARCHITECTURE.md) · [HTTP reference](API_DOCUMENTATION.md) · [Evaluation](EVALUATION.md) · [Compliance](COMPLIANCE.md) · [Learning guide](LEARNING_GUIDE.md) · [Interview practice](INTERVIEW_PREPARATION.md)

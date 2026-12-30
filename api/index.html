@@ -13,7 +13,7 @@
 <div id="status" role="status"></div><form><input aria-label="Question" required maxlength="1500" placeholder="Ask about your documents…" autocomplete="off"><button>Ask ↑</button></form></main>
 <script>
 const $=s=>document.querySelector(s), mode=$('#mode'), chat=$('#chat'), statusLine=$('#status'), input=$('input')
-let filter=null
+let previous=null,filter=null
 function add(parent,tag,text,cls=''){
  const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el
 }
@@ -30,13 +30,15 @@ async function work(label,fn){
  finally{document.querySelectorAll('button,select').forEach(e=>e.disabled=false)}
 }
 async function refresh(){
+ $('#sync').hidden=mode.value==='false' && !(await api('drive-config')).folder_sync
+ $('#connect').textContent=mode.value==='false'?'Choose Drive files':'Connect Google Drive'
  $('#sync').textContent=mode.value==='true'?'↻ Sync collection':'Sync service account folder'
  const docs=await api('documents?demo='+mode.value)
- filter=null;$('#clear').hidden=true;$('#scope').textContent='All documents';$('#count').textContent=docs.length+' documents'
+ previous=null;filter=null;$('#clear').hidden=true;$('#scope').textContent='All documents';$('#count').textContent=docs.length+(docs.length===1?' document':' documents')
  const list=$('#files');list.replaceChildren()
  for(const d of docs){
  const b=add(list,'button','▤  '+d.file_name)
- b.onclick=()=>{filter=filter===d.doc_id?null:d.doc_id;$('#scope').textContent=filter?d.file_name:'All documents'
+ b.onclick=()=>{previous=null;filter=filter===d.doc_id?null:d.doc_id;$('#scope').textContent=filter?d.file_name:'All documents'
  $('#clear').hidden=!filter; list.querySelectorAll('button').forEach(x=>x.classList.toggle('active',!!filter&&x===b))}
  }
 }
@@ -44,7 +46,7 @@ $('#clear').onclick=()=>$('#files .active')?.click()
 mode.onchange=()=>{chat.replaceChildren();work('Loading…',refresh)}
 $('#sync').onclick=()=>work('Syncing…',async()=>{
  const timer=setInterval(async()=>{try{const r=await api('sync-status');if(r.state==='running')statusLine.textContent='Processing file '+r.processed}catch{}},600)
- try{const r=await api(mode.value==='true'?'sync-demo':'sync-drive',{})
+ try{const r=await api(mode.value==='true'?'sync-demo':'sync-drive',null)
  await refresh();return r.documents+' indexed · '+r.reused+' unchanged · '+(r.empty.length+r.invalid.length)+' skipped'}
  finally{clearInterval(timer)}
 })
@@ -54,7 +56,8 @@ $('form').onsubmit=e=>{
  work('Searching documents…',async()=>{
  $('#intro')?.remove();add(chat,'article',query,'question');input.value=''
  chat.scrollTop=chat.scrollHeight
- const r=await api('ask',{query,demo:mode.value==='true',doc_id:filter})
+ const r=await api('ask',{query,demo:mode.value==='true',doc_id:filter,previous_doc_id:previous})
+ const cited=new Set(r.citations.map(c=>c.doc_id));if(cited.size)previous=cited.size===1?r.citations[0].doc_id:null
  add(chat,'article',!r.sources.length&&filter?'I couldn’t find that in '+$('#scope').textContent+'. Clear the filter to search all documents.':r.answer)
  for(const c of r.citations){
  const card=add(chat,'details','');add(card,'summary',c.file_name+(c.page?' · p. '+c.page:''));add(card,'p',c.quote)
@@ -65,7 +68,7 @@ $('form').onsubmit=e=>{
 }
 if(location.search==='?drive'){
  mode.value='false'
- $('#intro').querySelector('p').textContent='Choose a file or ask about all synced Drive documents. Use Connect Google Drive to update your selection.'
+ $('#intro').querySelector('p').textContent='Choose a file or ask about all synced Drive documents. Use Choose Drive files to update your selection.'
  $('#intro').querySelectorAll('button').forEach(b=>b.remove())
 }
 work('Loading…',refresh)

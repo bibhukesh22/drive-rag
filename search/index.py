@@ -7,7 +7,7 @@ import faiss
 import numpy as np
 
 from embedding import models
-from processing.text import chunks, settings
+from processing.text import chunks, ordinal_tokens, repair_pdf, settings
 
 
 def normalized(values):
@@ -40,7 +40,7 @@ class Index:
 
     def sync(self, client, progress=lambda n: None):
         new, reused, empty, invalid = {}, 0, [], []
-        config = list(settings())
+        config = [*settings(), 2]
         cache = {
             r["chunk_text"]: r["embedding"]
             for d in self.docs.values()
@@ -122,11 +122,15 @@ class Index:
             normalized(models.embed([question], query=True)), len(rows)
         )
         terms = tokens(question)
+        anchors = ordinal_tokens(question)
         ranked = []
         for i, score in zip(ids[0], scores[0]):
             row = rows[i]
-            overlap = len(terms & tokens(row["chunk_text"])) / max(1, len(terms))
+            words = tokens(row["chunk_text"])
+            overlap = len(terms & words) / max(1, len(terms))
             relevance = 0.8 * float(score) + 0.2 * overlap
+            if anchors & words:
+                relevance = max(relevance, 0.60 + 0.15 * overlap)
             if relevance >= float(os.getenv("MIN_SCORE", ".45")):
                 ranked.append((relevance, row))
         max_score = max((s for s, _ in ranked), default=0)
@@ -140,7 +144,24 @@ class Index:
                 seen.add(row["chunk_text"])
             if len(hits) >= k:
                 break
-        return hits
+        # Include adjacent context when a section spans PDF chunks.
+        if hits and hits[0].get("page") and len(hits) < k:
+            leading = hits[0]
+            group = self.docs[leading["doc_id"]]["rows"]
+            pos = next(i for i, x in enumerate(group) if x is leading)
+            for neighbor in group[pos + 1 : pos + 3] + group[max(0, pos - 1) : pos]:
+                if len(hits) >= k:
+                    break
+                if (
+                    neighbor["chunk_text"] not in seen
+                    and neighbor["page"] == leading["page"]
+                ):
+                    hits.append(neighbor)
+                    seen.add(neighbor["chunk_text"])
+        return [
+            dict(r, chunk_text=repair_pdf(r["chunk_text"])) if r.get("page") else r
+            for r in hits
+        ]
 
 
 def tokens(text):
