@@ -7,13 +7,17 @@
 </style>
 <aside><strong>◩ Folio</strong><small>Collection</small><select aria-label="Collection" id="mode"><option value="true">Sample policies</option><option value="false">Google Drive</option></select>
 <button id="connect" onclick="location.href='/drive-picker'">Connect Google Drive</button>
-<button id="sync">↻ Sync collection</button><small id="count"></small><div id="files"></div></aside>
+<button id="sync">↻ Sync collection</button><div id="hosted" hidden><p>Hosted demo · Cited text search</p>
+<button id="import">Import TXT</button><input type="file" hidden id="upload" accept=".txt,text/plain" multiple>
+<button id="forget" hidden>Clear saved files</button>
+<p>Imported files stay in this browser profile. Clear them on shared computers.</p></div><small id="count"></small><div id="files"></div></aside>
 <main><header><b id="scope">All documents</b><button hidden id="clear">Clear filter</button><a href="/docs">API docs ↗</a></header>
 <section id="chat" aria-live="polite"><div id="intro"><small>Folio / Document search</small><h1>What would you like<br>to know?</h1><p>Sync your collection, then ask a question. Select a file to narrow your search.</p><button>What is our refund policy?</button><button>When are travel receipts due?</button></div></section>
 <div id="status" role="status"></div><form><input aria-label="Question" required maxlength="1500" placeholder="Ask about your documents…" autocomplete="off"><button>Ask ↑</button></form></main>
+<script src="/browser-index.js"></script>
 <script>
-const $=s=>document.querySelector(s), mode=$('#mode'), chat=$('#chat'), statusLine=$('#status'), input=$('input')
-let previous=null,filter=null
+const $=s=>document.querySelector(s), mode=$('#mode'), chat=$('#chat'), statusLine=$('#status'), input=$('form input')
+let hosted=false,previous=null,filter=null
 function add(parent,tag,text,cls=''){
  const el=document.createElement(tag);el.textContent=text;el.className=cls;parent.append(el);return el
 }
@@ -30,10 +34,14 @@ async function work(label,fn){
  finally{document.querySelectorAll('button,select').forEach(e=>e.disabled=false)}
 }
 async function refresh(){
- $('#sync').hidden=mode.value==='false' && !(await api('drive-config')).folder_sync
+ const cfg=await api('drive-config')
+ hosted=cfg.browser_index
+ $('#hosted').hidden=!hosted
+ $('#sync').hidden=mode.value==='false' && !cfg.folder_sync
  $('#connect').textContent=mode.value==='false'?'Choose Drive files':'Connect Google Drive'
  $('#sync').textContent=mode.value==='true'?'↻ Sync collection':'Sync service account folder'
- const docs=await api('documents?demo='+mode.value)
+ const docs=hosted&&mode.value==='false'?browserDocuments(await driveSnapshot()):await api('documents?demo='+mode.value)
+ $('#forget').hidden=mode.value==='true'||!docs.length
  previous=null;filter=null;$('#clear').hidden=true;$('#scope').textContent='All documents';$('#count').textContent=docs.length+(docs.length===1?' document':' documents')
  const list=$('#files');list.replaceChildren()
  for(const d of docs){
@@ -56,7 +64,7 @@ $('form').onsubmit=e=>{
  work('Searching documents…',async()=>{
  $('#intro')?.remove();add(chat,'article',query,'question');input.value=''
  chat.scrollTop=chat.scrollHeight
- const r=await api('ask',{query,demo:mode.value==='true',doc_id:filter,previous_doc_id:previous})
+ const r=hosted&&mode.value==='false'?browserSearch(await driveSnapshot(),query,filter,previous):await api('ask',{query,demo:mode.value==='true',doc_id:filter,previous_doc_id:previous})
  const cited=new Set(r.citations.map(c=>c.doc_id));if(cited.size)previous=cited.size===1?r.citations[0].doc_id:null
  add(chat,'article',!r.sources.length&&filter?'I couldn’t find that in '+$('#scope').textContent+'. Clear the filter to search all documents.':r.answer)
  for(const c of r.citations){
@@ -66,10 +74,36 @@ $('form').onsubmit=e=>{
  chat.scrollTop=chat.scrollHeight
  })
 }
+$('#forget').onclick=()=>work('Clearing…',async()=>{
+ if(!confirm('Clear the saved index from this browser? Originals will stay in Drive.'))return
+ await driveSnapshot([]);chat.replaceChildren();await refresh()
+})
+$('#import').onclick=()=>$('#upload').click()
+$('#upload').onchange=()=>work('Indexing…',async()=>{
+ const files=Array.from($('#upload').files)
+ $('#upload').value=''
+ if(!files.length)return
+ if(files.some(f=>!f.name.toLowerCase().endsWith('.txt'))||files.reduce((n,f)=>n+f.size,0)>5000000)throw Error('Choose TXT files totaling under 5 MB.')
+ if((await driveSnapshot()).length&&!confirm('Replace the saved browser index with these files?'))return
+ const rows=[]
+ for(const f of files){
+   const doc_id=crypto.randomUUID(),words=(await f.text()).match(/\S+/g)||[]
+   if(!words.length)throw Error('No readable text in '+f.name)
+   for(let i=0;i<words.length;i+=150){
+     rows.push({doc_id,file_name:f.name,source:'browser',page:null,chunk_text:words.slice(i,i+180).join(' ')})
+     if(i+180>=words.length)break
+   }
+ }
+ await driveSnapshot(rows);mode.value='false';chat.replaceChildren();await refresh()
+ return files.length+' indexed in this browser'
+})
 if(location.search==='?drive'){
  mode.value='false'
  $('#intro').querySelector('p').textContent='Choose a file or ask about all synced Drive documents. Use Choose Drive files to update your selection.'
  $('#intro').querySelectorAll('button').forEach(b=>b.remove())
 }
-work('Loading…',refresh)
+work('Loading…',async()=>{
+ if(!location.search && (await api('drive-config')).browser_index && (await driveSnapshot()).length)mode.value='false'
+ await refresh()
+})
 </script></html>

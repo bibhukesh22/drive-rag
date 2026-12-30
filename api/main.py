@@ -15,11 +15,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from connectors.drive import Drive, Samples, SelectedDrive
 from embedding import models
+from processing.text import chunks
+from search import hosted
 from search.index import Index
 
 load_dotenv()
+HOSTED = os.getenv("VERCEL") == "1"
 app = FastAPI(title="Drive RAG")
-stores = {s: Index(f"data/{s}.json") for s in ("gdrive", "local")}
+stores = {} if HOSTED else {s: Index(f"data/{s}.json") for s in ("gdrive", "local")}
 lock = asyncio.Lock()
 status = dict(state="idle", processed=0)
 log = logging.getLogger("uvicorn.error")
@@ -49,7 +52,16 @@ class Answer(BaseModel):
     citations: list[Citation]
 
 
+class Passage(BaseModel):
+    doc_id: str
+    file_name: str
+    source: str
+    page: int | None
+    chunk_text: str
+
+
 class Sync(BaseModel):
+    passages: list[Passage] | None = None
     documents: int
     chunks: int
     reused: int
@@ -62,6 +74,8 @@ class Sync(BaseModel):
 async def monitor(request, call_next):
     start = time.perf_counter()
     response = await call_next(request)
+    if HOSTED:
+        response.headers["Cache-Control"] = "private, no-store"
     log.info(
         json.dumps(
             dict(
@@ -109,6 +123,49 @@ class Selection(BaseModel):
     )
 
 
+@app.get("/browser-index.js", include_in_schema=False)
+def browser_index():
+    return FileResponse(
+        Path(__file__).with_name("browser-index.js"), media_type="text/javascript"
+    )
+
+
+def extract_selected(token, ids):
+    if len(ids) != 1:
+        raise HTTPException(400, "Hosted sync processes one file per request.")
+    try:
+        drive = SelectedDrive(token, ids)
+        item = next(drive.files())
+        rows = []
+        size = 0
+        for part in chunks(drive.read(item), item["mimeType"]):
+            size += len(part["chunk_text"].encode())
+            if size > 2000000 or len(rows) >= 1500:
+                raise HTTPException(413, "Document too large for hosted sync.")
+            rows.append(
+                Passage(
+                    doc_id=item["id"], file_name=item["name"], source="gdrive", **part
+                )
+            )
+        if not rows:
+            raise HTTPException(422, "No readable text. Scanned documents need OCR.")
+        return Sync(
+            documents=1,
+            chunks=len(rows),
+            reused=0,
+            removed=0,
+            invalid=[],
+            empty=[],
+            passages=rows,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            502, "Cannot read the selected file. Check Drive access and sign in again."
+        ) from exc
+
+
 @app.get("/drive-picker", include_in_schema=False)
 def picker():
     return FileResponse(Path(__file__).with_name("picker.html"))
@@ -117,13 +174,15 @@ def picker():
 @app.get("/drive-config")
 def config() -> dict[str, str | bool]:
     return {
+        "browser_index": HOSTED,
         "client_id": os.getenv("GOOGLE_CLIENT_ID", ""),
-        "folder_sync": bool(os.getenv("DRIVE_FOLDER_ID"))
+        "folder_sync": not HOSTED
+        and bool(os.getenv("DRIVE_FOLDER_ID"))
         and Path(os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "")).is_file(),
     }
 
 
-@app.post("/sync-drive")
+@app.post("/sync-drive", response_model_exclude_unset=True)
 async def sync_drive(
     selection: Selection | None = None,
     authorization: Annotated[str | None, Header()] = None,
@@ -135,16 +194,30 @@ async def sync_drive(
             or not authorization[7:].strip()
         ):
             raise HTTPException(401, "Connect Google Drive again.")
+        if HOSTED:
+            return await asyncio.to_thread(
+                extract_selected, authorization[7:], selection.ids
+            )
         factory = partial(SelectedDrive, authorization[7:], selection.ids)
         factory.source = "gdrive"
         return await sync(factory)
     if authorization:
         raise HTTPException(400, "Select files before syncing.")
+    if HOSTED:
+        raise HTTPException(400, "Choose files using the Drive picker.")
     return await sync(Drive)
 
 
-@app.post("/sync-demo")
+@app.post("/sync-demo", response_model_exclude_unset=True)
 async def sync_demo() -> Sync:
+    if HOSTED:
+        return Sync(
+            **stats(True),
+            reused=stats(True)["documents"],
+            removed=0,
+            empty=[],
+            invalid=[],
+        )
     return await sync(Samples)
 
 
@@ -152,6 +225,20 @@ async def sync_demo() -> Sync:
 def ask(body: Question) -> Answer:
     selected = []
     answer = ""
+    if HOSTED:
+        if not body.demo:
+            return Answer(
+                answer="Open the Drive collection in the browser that indexed your files.",
+                sources=[],
+                citations=[],
+            )
+        rows = [
+            r
+            for r in hosted.samples()
+            if (not body.doc_id or body.doc_id == r["doc_id"])
+            and (not body.file_name or body.file_name == r["file_name"])
+        ]
+        return Answer(**hosted.excerpt(body.query, rows))
     collection = store(body.demo)
     if not collection.rows:
         return Answer(
@@ -208,6 +295,13 @@ def progress() -> dict:
 
 @app.get("/documents")
 def documents(demo: bool = False) -> list[dict]:
+    if HOSTED:
+        if not demo:
+            return []
+        counts = {}
+        for row in hosted.samples():
+            counts[row["doc_id"]] = counts.get(row["doc_id"], 0) + 1
+        return [dict(doc_id=k, file_name=k, chunks=n) for k, n in counts.items()]
     return [
         dict(doc_id=k, file_name=d["stamp"][2], chunks=len(d["rows"]))
         for k, d in store(demo).docs.items()
@@ -216,6 +310,9 @@ def documents(demo: bool = False) -> list[dict]:
 
 @app.get("/stats")
 def stats(demo: bool = False) -> dict[str, int]:
+    if HOSTED:
+        items = documents(demo)
+        return dict(documents=len(items), chunks=sum(x["chunks"] for x in items))
     docs = store(demo).docs
     return dict(documents=len(docs), chunks=sum(len(d["rows"]) for d in docs.values()))
 

@@ -36,3 +36,7 @@ PDF pages are one-based. Other formats return null. An unanswered question retur
 ## OAuth selection
 
 GET /drive-picker serves the selection page. GET /drive-config returns only the optional public client_id. POST /sync-drive without a body keeps the service-account workflow. Alternatively send an Authorization Bearer access token with Drive read scope and a JSON body such as `{"ids":["fileIdA","fileIdB"]}`. Supply the complete desired collection, 1 to 100 IDs. Metadata is fetched from Google. A missing token for this mode returns 401. Do not log or commit tokens.
+
+### Hosted mode
+
+When /drive-config returns browser_index=true, the public API serves sample data with demo=true. Drive sync accepts one selected ID per request and returns passages for browser persistence. No Drive index is saved on the server. GET /stats and /documents without demo=true cannot see browser data. The hosted UI queries the browser snapshot directly. Local Docker keeps the original full API behavior.

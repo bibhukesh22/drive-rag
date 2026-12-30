@@ -2,7 +2,7 @@
 
 **[Open Folio on Vercel](https://drive-rag-eight.vercel.app/)**
 
-Use only non-sensitive test documents on the public demo. The app uses a shared index. For private documents, follow the local setup below.
+The hosted demo includes six searchable policies. Try “What is our refund policy?” or use **Import TXT** to test your own file. Vercel uses cited keyword excerpts and a browser-specific index. The local Docker version uses Ollama and FAISS. Use non-sensitive test files on the public demo.
 
 A single-user FastAPI application for the Highwatch AI assignment. Sync a folder, ask a question and inspect the exact passage behind the answer. The six fictional sample policies work without Google credentials.
 

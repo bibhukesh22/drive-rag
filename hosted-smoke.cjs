@@ -1,0 +1,31 @@
+// Run with Playwright and Chrome in a fresh profile, using synthetic text only.
+const {chromium}=require('playwright')
+const base=process.env.APP_URL||'http://127.0.0.1:8876'
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome'})
+ try{
+ const page=await browser.newPage()
+ page.setDefaultTimeout(12000)
+ page.on('pageerror',error=>console.error(error.message))
+ page.on('dialog',d=>d.accept())
+ await page.goto(base)
+ await page.locator('#count').filter({hasText:'6 documents'}).waitFor()
+ await page.fill('form input','What is our refund policy?')
+ await page.click('form button')
+ await page.locator('article').filter({hasText:'14 days'}).waitFor()
+ await page.setInputFiles('#upload',{name:'training.txt',mimeType:'text/plain',buffer:Buffer.from('Orientation starts on Tuesday at noon.')})
+ await page.waitForSelector('#forget')
+ await page.reload()
+ await page.waitForSelector('#forget')
+ await page.fill('form input','When is orientation?')
+ await page.click('form button')
+ await page.locator('article').filter({hasText:'Tuesday'}).waitFor()
+ await page.locator('summary').filter({hasText:'training.txt'}).waitFor()
+ const stranger=await browser.newPage()
+ await stranger.goto(base+'/?drive')
+ await stranger.locator('#count').filter({hasText:'0 documents'}).waitFor()
+ await page.click('#forget')
+ await page.locator('#count').filter({hasText:'0 documents'}).waitFor()
+ console.log('Sample answer, browser index persistence, citation, isolation and deletion passed')
+ }finally{await browser.close()}
+})()

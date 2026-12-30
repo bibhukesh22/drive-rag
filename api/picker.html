@@ -23,15 +23,19 @@
 <button id="sync" disabled>Sync selected</button>
 </section>
 </article></main>
+<script src="/browser-index.js"></script>
 <script>
 const $=s=>document.getElementById(s),selected=new Set(),files=new Map()
-let token='',next='',clientId=''
+let hosted=false,token='',next='',clientId=''
 const scope='https://www.googleapis.com/auth/drive.readonly'
 $('origin').textContent=location.origin
 const message=t=>$('msg').textContent=t
 async function init(){
  try{
- clientId=(await (await fetch('/drive-config')).json()).client_id
+ const cfg=await (await fetch('/drive-config')).json()
+ hosted=cfg.browser_index
+ if(hosted)document.querySelector('main>p').textContent='Google requests read-only access. The hosted server receives a temporary token and processes selected files. Extracted text is saved in this browser profile. Use only non-sensitive test documents.'
+ clientId=cfg.client_id
  $('setup').hidden=!!clientId
  const script=document.createElement('script')
  script.src='https://accounts.google.com/gsi/client'
@@ -86,13 +90,24 @@ $('sync').onclick=async()=>{
  if(!confirm('Replace the local Drive index with these selected files?'))return
  $('picker').inert=true;message('Extracting text and indexing your files…')
  try{
- const res=await fetch('/sync-drive',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})})
- if(!res.ok)throw Error()
- const data=await res.json()
+ const batches=hosted?[...selected].map(id=>[id]):[[...selected]]
+ const rows=[]
+ let data
+ for(const [index,ids] of batches.entries()){
+ message('Indexing '+(index+1)+' of '+batches.length+'…')
+ const res=await fetch('/sync-drive',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({ids})})
+ data=await res.json()
+ if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Unable to index selection.')
+ if(hosted){
+   if(!data.passages?.length)throw Error('No text extracted.')
+   rows.push(...data.passages)
+ }
+ }
+ if(hosted)await driveSnapshot(rows)
  token=''
  if(data.invalid.length||data.empty.length)alert('Skipped unreadable or empty files: '+[...data.invalid,...data.empty].join(', '))
  location.replace('/?drive')
- }catch{message('Sync failed. Check file access and Ollama, or reload to sign in again.');$('picker').inert=false}
+ }catch{message('Sync failed. '+e.message);$('picker').inert=false}
 }
 window.addEventListener('pagehide',()=>{token=''})
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
