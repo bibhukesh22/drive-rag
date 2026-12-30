@@ -115,7 +115,7 @@ def test_incremental(model, tmp_path, monkeypatch):
     item = dict(id="1", name="a", version="1", mimeType=DOC)
     drive.files.return_value = [item, item]
     drive.read.return_value = b"refund in 14 days."
-    with patch.object(Drive, "__new__", return_value=drive):
+    with patch.object(main, "Drive", Mock(source="gdrive", return_value=drive)):
         assert client.post("/sync-drive").json()["documents"] == 1
         assert client.post("/sync-drive").json()["reused"] == 1
         item.update(version="2", name="b")
@@ -273,3 +273,48 @@ def test_unit_recovery_and_verification():
         side_effect=[dict(answer="Apply by phone.", ids=[1]), dict(supported=False)],
     ):
         assert not models.generate("How do I apply?", [row])
+
+
+def test_selected_drive(tmp_path, monkeypatch):
+    from connectors.drive import SelectedDrive
+
+    monkeypatch.setitem(main.stores, "gdrive", Index(tmp_path / "selected.json"))
+    client = TestClient(app)
+    assert client.get("/drive-picker").status_code == 200
+    assert client.post("/sync-drive", json={"ids": ["abc"]}).status_code == 401
+    for bad in [[], ["../abc"], ["abc?x"]]:
+        assert client.post("/sync-drive", json={"ids": bad}).status_code == 422
+    headers = {"Authorization": "Bearer fake"}
+    with (
+        patch.object(SelectedDrive, "get") as get,
+        patch.object(models, "call", side_effect=fake),
+    ):
+        get.side_effect = [
+            Mock(
+                **{
+                    "json.return_value": dict(
+                        id="abc",
+                        name="policy",
+                        mimeType=DOC,
+                        version="1",
+                        trashed=False,
+                    )
+                }
+            ),
+            Mock(content=b"refund in 14 days."),
+        ]
+        res = client.post("/sync-drive", json={"ids": ["abc", "abc"]}, headers=headers)
+        assert res.json()["documents"] == 1
+        assert get.call_count == 2
+        assert client.post("/ask", json={"query": "refund?"}).json()["sources"] == [
+            "policy"
+        ]
+        assert "fake" not in (tmp_path / "selected.json").read_text()
+        get.side_effect = RuntimeError()
+        assert (
+            client.post(
+                "/sync-drive", json={"ids": ["abc"]}, headers=headers
+            ).status_code
+            == 502
+        )
+        assert client.get("/stats").json()["documents"] == 1

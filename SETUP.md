@@ -35,3 +35,9 @@ A 502 during sync can indicate missing config, denied sharing, missing API enabl
 ## Docker Desktop
 
 Use README commands. The model server runs on the host. The container reaches it through host.docker.internal. Keep Ollama private. The named volume persists across `docker compose down`. Use `docker compose logs --tail 30` to debug. Restart with `docker compose up -d`. Source or sample changes require rebuilding. For Linux add an appropriate host gateway or use the native installation. No public deployment is configured.
+
+## Choose Drive files with Google sign-in
+
+As an alternative to a service account, go to /drive-picker in your local app. Enable Drive API in your Google Cloud project. Set up the Google Auth Platform consent screen and the drive.readonly scope. For external testing add your own Google email to the test audience. Create an OAuth client of type Web application. Register the exact JavaScript origin shown on the page, including the port. For Docker use http://localhost:8000 and open Folio at that same address. There is no redirect endpoint. Enter only the public client ID, or set GOOGLE_CLIENT_ID in .env and recreate the container. Never enter a client secret.
+
+Sign in, approve read-only Drive access, select up to 100 PDFs, Docs or TXT files and confirm Sync selected. The browser lists file metadata through Google and sends a short-lived bearer token to the local API for the selected downloads. It stores no refresh token. Reconnect and select the complete desired set to refresh it. This replaces the same local gdrive collection used by service-account sync. Deleted files that return 404 cause a rollback. Reopen the picker and omit those files. Indexed content persists after sign-out. Use on a trusted single-user computer only. Scanned images need OCR first.

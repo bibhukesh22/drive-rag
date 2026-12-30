@@ -32,3 +32,7 @@ Observed first Docker sample sync and subsequent query after restart
 ```
 
 PDF pages are one-based. Other formats return null. An unanswered question returns HTTP 200, an explicit missing-information message and empty arrays. A concurrent sync returns 409. Invalid questions return 422. Dependency or sync errors return 502 with detail. A successful sync may list invalid or empty filenames. Removed counts previously indexed IDs absent in the next snapshot.
+
+## OAuth selection
+
+GET /drive-picker serves the selection page. GET /drive-config returns only the optional public client_id. POST /sync-drive without a body keeps the service-account workflow. Alternatively send an Authorization Bearer access token with Drive read scope and a JSON body such as `{"ids":["fileIdA","fileIdB"]}`. Supply the complete desired collection, 1 to 100 IDs. Metadata is fetched from Google. A missing token for this mode returns 401. Do not log or commit tokens.

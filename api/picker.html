@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect Google Drive · Folio</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.55 system-ui;background:#f2f5ef;color:#193933;margin:0}main{max-width:710px;margin:auto;padding:5vh 20px}h1{font:42px Georgia;margin:24px 0 10px}a{color:#135c50}article{background:white;padding:24px;border:1px solid #dce4dc;border-radius:20px}button,input{font:inherit;max-width:100%;border-radius:10px;padding:10px;border:1px solid #bccdc9}button{background:#10584b;color:white;cursor:pointer}button:disabled{opacity:.55}input[type=text]{width:100%}label{display:block;padding:12px 0;border-bottom:1px solid #eee;overflow-wrap:anywhere}input[type=checkbox]{accent-color:#10584b;margin-right:12px}#list{max-height:42vh;overflow:auto;margin:12px 0}#msg{color:#814223}code{overflow-wrap:anywhere}small{display:block;margin:12px 0;color:#53655f}
+</style>
+<main><a href="/">← Back to Folio</a><h1>Choose Drive files</h1>
+<p>Google will ask for read-only access to your Drive. Folio lists supported files and downloads only those you select. Your access token stays in memory during this session.</p>
+<article>
+<section id="setup" hidden>
+<b>One-time Google setup</b>
+<p>Enable the <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Drive API</a>. In Google Auth Platform, configure your audience and add your email as a test user if needed. Create a <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Web application client</a> with this authorized JavaScript origin</p>
+<code id="origin"></code>
+<p>Paste the public client ID below. Keep the client secret private.</p>
+<input id="client" type="text" placeholder="…apps.googleusercontent.com" aria-label="Google OAuth client ID">
+</section>
+<p id="msg" role="status">Checking configuration…</p>
+<button id="connect" disabled>Sign in with Google</button>
+<section id="picker" hidden>
+<input type="text" id="search" placeholder="Filter loaded files" aria-label="Filter loaded files">
+<div id="list"></div><button hidden id="more">Load more</button>
+<small>Sync replaces the local Drive index with your selection (up to 100 files). Originals stay in Google Drive. Returning to Folio drops the token. Indexed text remains on this computer.</small>
+<button id="sync" disabled>Sync selected</button>
+</section>
+</article></main>
+<script>
+const $=s=>document.getElementById(s),selected=new Set(),files=new Map()
+let token='',next='',clientId=''
+const scope='https://www.googleapis.com/auth/drive.readonly'
+$('origin').textContent=location.origin
+const message=t=>$('msg').textContent=t
+async function init(){
+ try{
+ clientId=(await (await fetch('/drive-config')).json()).client_id
+ $('setup').hidden=!!clientId
+ const script=document.createElement('script')
+ script.src='https://accounts.google.com/gsi/client'
+ script.onload=()=>{$('connect').disabled=false;message('')}
+ script.onerror=()=>message('Google sign-in could not load. Check your connection or browser settings.')
+ document.head.append(script)
+ }catch{message('Open Folio through the FastAPI server.')}
+}
+$('connect').onclick=()=>{
+ const id=clientId||$('client').value.trim()
+ if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(id))return message('Enter your public web client ID.')
+ google.accounts.oauth2.initTokenClient({client_id:id,scope,include_granted_scopes:false,
+ error_callback:()=>message('Sign-in was interrupted. Allow pop-ups and retry.'),
+ callback:r=>{
+ if(!r.access_token)return message('Google did not grant access. Please try again.')
+ token=r.access_token;next='';files.clear();selected.clear();$('connect').hidden=true;$('picker').hidden=false;load()
+ }}).requestAccessToken()
+}
+function count(){
+ $('sync').disabled=!selected.size||selected.size>100
+ $('sync').textContent='Sync selected ('+selected.size+')'
+}
+function render(){
+ $('list').replaceChildren()
+ for(const [id,f] of files){
+ if(!f.name.toLowerCase().includes($('search').value.toLowerCase()))continue
+ const label=document.createElement('label'),box=document.createElement('input')
+ box.type='checkbox';box.checked=selected.has(id)
+ box.onchange=()=>{if(box.checked)selected.add(id);else selected.delete(id);count()}
+ label.append(box,document.createTextNode(f.name+' · '+(f.mimeType==='application/pdf'?'PDF':f.mimeType==='text/plain'?'TXT':'Doc')))
+ $('list').append(label)
+ }
+ count()
+}
+$('search').oninput=render
+async function load(){
+ message('Loading files…');$('more').disabled=true
+ try{
+ const params=new URLSearchParams({q:"trashed=false and (mimeType='application/pdf' or mimeType='text/plain' or mimeType='application/vnd.google-apps.document')",fields:'nextPageToken,files(id,name,mimeType)',pageSize:100,orderBy:'modifiedTime desc'})
+ if(next)params.set('pageToken',next)
+ const res=await fetch('https://www.googleapis.com/drive/v3/files?'+params,{headers:{Authorization:'Bearer '+token}})
+ if(!res.ok)throw Error()
+ const data=await res.json()
+ for(const f of data.files)files.set(f.id,f)
+ next=data.nextPageToken;$('more').hidden=!next;render()
+ message(files.size?'':'No supported files found.')
+ }catch{message('Could not load Drive. Check consent and API access, then reload this page.')}
+ finally{$('more').disabled=false}
+}
+$('more').onclick=load
+$('sync').onclick=async()=>{
+ if(!confirm('Replace the local Drive index with these selected files?'))return
+ $('picker').inert=true;message('Extracting text and indexing your files…')
+ try{
+ const res=await fetch('/sync-drive',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})})
+ if(!res.ok)throw Error()
+ const data=await res.json()
+ token=''
+ if(data.invalid.length||data.empty.length)alert('Skipped unreadable or empty files: '+[...data.invalid,...data.empty].join(', '))
+ location.replace('/?drive')
+ }catch{message('Sync failed. Check file access and Ollama, or reload to sign in again.');$('picker').inert=false}
+}
+window.addEventListener('pagehide',()=>{token=''})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+init()
+</script></html>

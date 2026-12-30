@@ -6,6 +6,7 @@
 @media(max-width:700px){body{display:flex;flex-direction:column}aside{padding:12px;max-height:33dvh;flex-shrink:0}aside strong{display:none}aside button,select{width:48%;padding:7px}small{margin:4px 0}main{height:auto;flex:1;min-height:0;padding:14px}h1{margin-top:3vh}#files button{font-size:12px}}
 </style>
 <aside><strong>◩ Folio</strong><small>Collection</small><select aria-label="Collection" id="mode"><option value="true">Sample policies</option><option value="false">Google Drive</option></select>
+<button id="connect" onclick="location.href='/drive-picker'">Connect Google Drive</button>
 <button id="sync">↻ Sync collection</button><small id="count"></small><div id="files"></div></aside>
 <main><header><b id="scope">All documents</b><button hidden id="clear">Clear filter</button><a href="/docs">API docs ↗</a></header>
 <section id="chat" aria-live="polite"><div id="intro"><small>Folio / Document search</small><h1>What would you like<br>to know?</h1><p>Sync your collection, then ask a question. Select a file to narrow your search.</p><button>What is our refund policy?</button><button>When are travel receipts due?</button></div></section>
@@ -29,6 +30,7 @@ async function work(label,fn){
  finally{document.querySelectorAll('button,select').forEach(e=>e.disabled=false)}
 }
 async function refresh(){
+ $('#sync').textContent=mode.value==='true'?'↻ Sync collection':'Sync service account folder'
  const docs=await api('documents?demo='+mode.value)
  filter=null;$('#clear').hidden=true;$('#scope').textContent='All documents';$('#count').textContent=docs.length+' documents'
  const list=$('#files');list.replaceChildren()
@@ -60,6 +62,11 @@ $('form').onsubmit=e=>{
  }
  chat.scrollTop=chat.scrollHeight
  })
+}
+if(location.search==='?drive'){
+ mode.value='false'
+ $('#intro').querySelector('p').textContent='Choose a file or ask about all synced Drive documents. Use Connect Google Drive to update your selection.'
+ $('#intro').querySelectorAll('button').forEach(b=>b.remove())
 }
 work('Loading…',refresh)
 </script></html>

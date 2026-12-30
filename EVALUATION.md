@@ -4,7 +4,7 @@ Run `python -m pytest -q` offline and `python evaluate.py` with Ollama running. 
 
 |Evidence|Observed result|
 |---|---|
-|26 pytest cases|All passed. Google and model calls mocked. Real PDF parsing, NumPy normalization, FAISS, FastAPI validation and temporary disk storage. One Starlette TestClient deprecation warning.|
+|27 pytest cases|All passed. Google and model calls mocked. Real PDF parsing, NumPy normalization, FAISS, FastAPI validation and temporary disk storage. One Starlette TestClient deprecation warning.|
 |Live Ollama, six local text policies|19/19 checks passed. Thirteen factual questions including formatting variants, five absent facts and one direct injection.|
 |Top-1, Recall@4, MRR@4|1.00 each on the thirteen positive questions with one labeled source each|
 |Exact source list on answered cases|13/13|
@@ -20,3 +20,5 @@ The original pass included an unrelated travel receipt in a refund answer. A rel
 A separate substring check against the original six TXT files matched all 13 returned quotes to their cited files.
 
 The three leave variants gave identical answers. These variants reuse one underlying fact. The second model check is a safeguard, not an independent proof of factuality. These results cover sample policies only.
+
+The OAuth selection endpoint was tested with mocked Google downloads, including invalid IDs, duplicate selection and rollback. picker-smoke.cjs simulates Google consent and file listing in Chrome. Real Google sign-in remains unverified.

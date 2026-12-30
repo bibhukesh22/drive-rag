@@ -84,3 +84,38 @@ class Samples:
 
     def read(self, item):
         return (Path("samples") / item["name"]).read_bytes()
+
+
+class SelectedDrive(Drive):
+    """Fetch metadata from Google for the user's explicit selection."""
+
+    def __init__(self, token, ids):
+        from google.oauth2.credentials import Credentials as UserCredentials
+
+        self.ids = list(dict.fromkeys(ids))
+        self.session = AuthorizedSession(UserCredentials(token), max_refresh_attempts=0)
+        self.session.mount(
+            "https://",
+            HTTPAdapter(
+                max_retries=Retry(
+                    total=3,
+                    backoff_factor=0.5,
+                    status_forcelist=[429, 500, 502, 503, 504],
+                    allowed_methods={"GET"},
+                )
+            ),
+        )
+
+    def files(self):
+        for file_id in self.ids:
+            item = self.get(
+                "/" + file_id, fields="id,name,mimeType,version,trashed"
+            ).json()
+            if item["id"] != file_id:
+                raise ValueError("Unexpected Drive file")
+            if not item["trashed"] and item["mimeType"] in (
+                DOC,
+                "application/pdf",
+                "text/plain",
+            ):
+                yield item

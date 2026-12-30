@@ -23,6 +23,8 @@ curl http://127.0.0.1:8000/ask -H 'Content-Type: application/json' -d '{"query":
 
 Open [Folio](http://127.0.0.1:8000) or [Swagger](http://127.0.0.1:8000/docs). Choose Sample policies, sync and ask. The observed answer was “We allow customers to request a refund within 14 days of purchase by emailing support with their order number.” Source `refunds.txt`. See [all measured outputs](results.jsonl).
 
+For interactive selection open [Connect Google Drive](http://localhost:8000/drive-picker). Follow the [OAuth setup](SETUP.md#choose-drive-files-with-google-sign-in). This option shares the same local Drive index as folder sync.
+
 For Drive, enable the Drive API, put a service account key in `credentials/key.json`, share a dedicated folder as Viewer with its service account, set DRIVE_FOLDER_ID in .env and recreate the container. Choose Google Drive and sync. [Full setup and native Python](SETUP.md).
 
 **Local use only.** Anyone who can reach the API can query the entire indexed collection. Live Google access has not been tested. Docker and native runs use separate storage. Never upload keys, snapshots or confidential samples.

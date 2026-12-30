@@ -5,6 +5,7 @@ services:
     environment:
       OLLAMA_URL: http://host.docker.internal:11434
       DRIVE_FOLDER_ID: ${DRIVE_FOLDER_ID:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_APPLICATION_CREDENTIALS: /run/credentials/key.json
       CHAT_MODEL: ${CHAT_MODEL:-llama3.2}
       CHUNK_WORDS: ${CHUNK_WORDS:-180}

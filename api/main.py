@@ -1,16 +1,19 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from copy import copy
+from functools import partial
 from pathlib import Path
+from typing import Annotated
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from connectors.drive import Drive, Samples
+from connectors.drive import Drive, Samples, SelectedDrive
 from embedding import models
 from search.index import Index
 
@@ -98,8 +101,40 @@ async def sync(factory):
             ) from exc
 
 
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,256}$")]] = Field(
+        min_length=1, max_length=100
+    )
+
+
+@app.get("/drive-picker", include_in_schema=False)
+def picker():
+    return FileResponse(Path(__file__).with_name("picker.html"))
+
+
+@app.get("/drive-config")
+def config() -> dict[str, str]:
+    return {"client_id": os.getenv("GOOGLE_CLIENT_ID", "")}
+
+
 @app.post("/sync-drive")
-async def sync_drive() -> Sync:
+async def sync_drive(
+    selection: Selection | None = None,
+    authorization: Annotated[str | None, Header()] = None,
+) -> Sync:
+    if selection is not None:
+        if (
+            not authorization
+            or not authorization.startswith("Bearer ")
+            or not authorization[7:].strip()
+        ):
+            raise HTTPException(401, "Connect Google Drive again.")
+        factory = partial(SelectedDrive, authorization[7:], selection.ids)
+        factory.source = "gdrive"
+        return await sync(factory)
+    if authorization:
+        raise HTTPException(400, "Select files before syncing.")
     return await sync(Drive)
 
 
