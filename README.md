@@ -1,5 +1,9 @@
 # Folio · Google Drive policy Q&A
 
+**[Open Folio on Vercel](https://drive-rag-eight.vercel.app/)**
+
+Use only non-sensitive test documents on the public demo. The app uses a shared index. For private documents, follow the local setup below.
+
 A single-user FastAPI application for the Highwatch AI assignment. Sync a folder, ask a question and inspect the exact passage behind the answer. The six fictional sample policies work without Google credentials.
 
 ```mermaid

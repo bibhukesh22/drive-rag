@@ -34,7 +34,7 @@ A 502 during sync can indicate missing config, denied sharing, missing API enabl
 
 ## Docker Desktop
 
-Use README commands. The model server runs on the host. The container reaches it through host.docker.internal. Keep Ollama private. The named volume persists across `docker compose down`. Use `docker compose logs --tail 30` to debug. Restart with `docker compose up -d`. Source or sample changes require rebuilding. For Linux add an appropriate host gateway or use the native installation. No public deployment is configured.
+Use README commands. The model server runs on the host. The container reaches it through host.docker.internal. Keep Ollama private. The named volume persists across `docker compose down`. Use `docker compose logs --tail 30` to debug. Restart with `docker compose up -d`. Source or sample changes require rebuilding. For Linux add an appropriate host gateway or use the native installation. The [Vercel deployment](https://drive-rag-eight.vercel.app/) runs separately from your local Docker instance.
 
 ## Choose Drive files with Google sign-in
 
